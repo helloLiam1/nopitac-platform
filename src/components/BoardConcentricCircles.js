@@ -233,6 +233,7 @@ export class BoardConcentricCircles {
     this.container = options.container || document.body;
     this.emptyMode = Boolean(options.emptyMode);
     this.startedEmpty = Boolean(options.emptyMode);
+    this.noDescriptionMode = Boolean(options.noDescriptionMode);
     this.onSelectionChange = options.onSelectionChange || null;
     this.onPersonAdded = typeof options.onPersonAdded === 'function' ? options.onPersonAdded : null;
     this.cx = 720;
@@ -311,10 +312,10 @@ export class BoardConcentricCircles {
     this.rings = this.emptyMode
       ? []
       : this.baseRings.map((r) => ({
-          radius: r.radius,
-          names: [...r.names],
-          startAngleDeg: r.startAngleDeg ?? 0
-        }));
+        radius: r.radius,
+        names: [...r.names],
+        startAngleDeg: r.startAngleDeg ?? 0
+      }));
 
     // Nothing selected at start; board opens with white background
     this.selectedPersonId = null;
@@ -1112,7 +1113,7 @@ export class BoardConcentricCircles {
 
     // 2. Check if photo attached: if yes, reflect theme and render contracting photo frame;
     //    if no, render standard fixed 28pt Nopitac header.
-    const hasPhoto = Boolean(person.photo && person.photo.imageHref);
+    const hasPhoto = !this.noDescriptionMode && Boolean(person.photo && person.photo.imageHref);
     this.hasSelectedPhoto = hasPhoto;
 
     if (hasPhoto) {
@@ -1166,7 +1167,7 @@ export class BoardConcentricCircles {
     }
     if (this.centerBodyEl) {
       this.centerBodyEl.innerHTML = '';
-      const rawText = (person.description || '').trim();
+      const rawText = this.noDescriptionMode ? '' : (person.description || '').trim();
       const paragraphs = rawText.split(/\n+/).filter(Boolean);
       paragraphs.forEach((pText) => {
         const p = document.createElement('p');
@@ -1176,7 +1177,7 @@ export class BoardConcentricCircles {
       });
     }
 
-    this.renderPersonLinks(person.links);
+    this.renderPersonLinks(this.noDescriptionMode ? '' : person.links);
 
     // Reset scroll position to top when switching person
     if (this.centerScrollEl) {
@@ -1428,7 +1429,7 @@ export class BoardConcentricCircles {
       if (this.centerPanelEl) this.centerPanelEl.style.display = '';
       try {
         localStorage.removeItem('nopitac_board_mode');
-      } catch (e) {}
+      } catch (e) { }
     }
 
     const domain = (data.domain || '').trim() || 'artists';

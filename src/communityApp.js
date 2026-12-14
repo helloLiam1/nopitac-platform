@@ -47,6 +47,7 @@ export class CommunityApp {
     this.tooltipEl = document.getElementById('communityTooltip');
     this.btnElements = {};
     this.showingSavedOnly = false;
+    this.isGuest = this.detectGuestMode();
 
     this.nameRenderer = new NopitacRenderer(null);
 
@@ -95,7 +96,9 @@ export class CommunityApp {
     this.remoteSavedNames = null;
 
     this.measureDimensions();
-    this.createRevolvingButtons();
+    if (!this.isGuest) {
+      this.createRevolvingButtons();
+    }
     this.setupUserSignature();
     this.bindEvents();
     this.updateButtons();
@@ -104,7 +107,7 @@ export class CommunityApp {
     try {
       const [dbUsers, sbUser] = await Promise.all([
         nopitacService.fetchCommunityUsers(),
-        nopitacService.getCurrentUser()
+        this.isGuest ? Promise.resolve(null) : nopitacService.getCurrentUser()
       ]);
       if (Array.isArray(dbUsers) && dbUsers.length > 0) {
         const merged = [...COMMUNITY_USERS];
@@ -357,7 +360,21 @@ export class CommunityApp {
     this.bindTooltips();
   }
 
+  detectGuestMode() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('guest') === '1') return true;
+      const stored = localStorage.getItem('nopitac_user');
+      if (stored) {
+        const user = JSON.parse(stored);
+        return Boolean(user && user.isGuest);
+      }
+    } catch (e) {}
+    return false;
+  }
+
   createRevolvingButtons() {
+    if (this.isGuest) return;
     this.buttonConfigs.forEach((cfg) => {
       const btn = document.createElement('div');
       btn.className = `community-revolving-btn btn-${cfg.id}`;
@@ -384,16 +401,19 @@ export class CommunityApp {
   }
 
   setupUserSignature() {
-    let username = 'new user';
-    try {
-      const stored = localStorage.getItem('nopitac_user');
-      if (stored) {
-        const user = JSON.parse(stored);
-        if (user && user.username) username = user.username;
-        else if (user && user.name) username = user.name;
-        else if (user && user.email) username = user.email.split('@')[0];
-      }
-    } catch (e) {}
+    let username = this.isGuest ? 'nopitac user' : 'new user';
+    if (!this.isGuest) {
+      try {
+        const stored = localStorage.getItem('nopitac_user');
+        if (stored) {
+          const user = JSON.parse(stored);
+          if (user && user.isGuest) username = 'nopitac user';
+          else if (user && user.username) username = user.username;
+          else if (user && user.name) username = user.name;
+          else if (user && user.email) username = user.email.split('@')[0];
+        }
+      } catch (e) {}
+    }
 
     const nameEl = document.getElementById('communityUserName');
     if (nameEl) {
@@ -616,6 +636,7 @@ export class CommunityApp {
   }
 
   updateButtons() {
+    if (this.isGuest) return;
     this.buttonConfigs.forEach((cfg) => {
       const initialOffset = this.getInitialTrackPos(cfg);
       const trackPos = initialOffset + this.scrollOffset;

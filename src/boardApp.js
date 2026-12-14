@@ -1,6 +1,7 @@
 import { BoardLoadingScreen } from './components/BoardLoadingScreen.js';
 import { BoardButtonsManager } from './components/BoardButtonsManager.js';
 import { nopitacService } from './lib/nopitacService.js';
+import { applyTempHenryWhoData, initTempRecorder } from './lib/tempHenryMode.js';
 
 // Boot the vector loading screen immediately so it displays with zero delay
 const loadingScreen = new BoardLoadingScreen({ minDurationMs: 2483 });
@@ -13,6 +14,12 @@ async function initBoard() {
   const userParam = urlParams.get('user');
   const modeParam = urlParams.get('mode');
   const asParam = urlParams.get('as');
+  const isTempMode = urlParams.get('temp') === '1';
+
+  if (isTempMode) {
+    document.body.classList.add('is-temp-no-desc');
+    initTempRecorder();
+  }
 
   // Determine user identity, own-vs-visited mode, and board mode
   let isEmptyMode = false;
@@ -24,7 +31,7 @@ async function initBoard() {
     loggedInUser = asParam.trim();
     try {
       localStorage.setItem('nopitac_user', JSON.stringify({ username: loggedInUser, name: loggedInUser }));
-    } catch (e) {}
+    } catch (e) { }
   } else {
     const sbUser = await nopitacService.getCurrentUser();
     if (sbUser) {
@@ -32,7 +39,7 @@ async function initBoard() {
       authUserId = sbUser.id;
       try {
         localStorage.setItem('nopitac_user', JSON.stringify(sbUser));
-      } catch (e) {}
+      } catch (e) { }
     } else {
       try {
         const stored = localStorage.getItem('nopitac_user');
@@ -49,7 +56,10 @@ async function initBoard() {
     }
   }
 
-  if (userParam) {
+  if (isTempMode && !userParam) {
+    username = 'henry who';
+    isEmptyMode = false;
+  } else if (userParam) {
     username = userParam;
     if (userParam.toLowerCase() === 'henry who') {
       isEmptyMode = modeParam === 'empty'; // Henry Who's board is full by default
@@ -96,6 +106,10 @@ async function initBoard() {
   window.__addPersonButton = boardButtonsManager.addPersonComponent;
   window.__photoPanel = boardButtonsManager.addPersonComponent?.photoPanel;
 
+  if (isTempMode) {
+    applyTempHenryWhoData(boardButtonsManager.concentricCircles);
+  }
+
   // Hydrate locally cached custom domains first
   const localCustomDomains = boardButtonsManager.getLocalCustomDomains();
   localCustomDomains.forEach((d) => {
@@ -139,6 +153,9 @@ async function initBoard() {
         boardButtonsManager.concentricCircles?.people?.size ?? 0,
         { animate: false }
       );
+      if (isTempMode) {
+        applyTempHenryWhoData(boardButtonsManager.concentricCircles);
+      }
     }
   }
 

@@ -32,9 +32,11 @@ export const STAGES = [
 export class HomeApp {
   constructor() {
     const isRecovery = window.location.search.includes('reset=1') || window.location.hash.includes('type=recovery');
-    // If user is already logged in, immediately redirect to their Nopitac board
+    // If user is already logged in (non-guest), immediately redirect to their Nopitac board
     try {
-      if (!isRecovery && localStorage.getItem('nopitac_user')) {
+      const rawUser = localStorage.getItem('nopitac_user');
+      const parsedUser = rawUser ? JSON.parse(rawUser) : null;
+      if (!isRecovery && parsedUser && !parsedUser.isGuest) {
         window.location.replace('/board.html');
         return;
       }
@@ -70,6 +72,7 @@ export class HomeApp {
 
     this.signUpBtn = document.getElementById('homeSignUpBtn');
     this.signInBtn = document.getElementById('homeSignInBtn');
+    this.guestBtn = document.getElementById('homeGuestBtn');
 
     // Auth screen elements
     this.authScreen = document.getElementById('authScreen');
@@ -130,8 +133,8 @@ export class HomeApp {
         return;
       }
 
-      // Show bottom buttons once the logo typing and box wipe are underway
-      if (frame >= 660 && !this.buttonsShown) {
+      // Show bottom buttons once the logo typing and box wipe are underway (matches AE Layer 9/6 entry at ~frame 658)
+      if (frame >= 658 && !this.buttonsShown) {
         this.showButtons();
       }
 
@@ -159,6 +162,7 @@ export class HomeApp {
     this.buttonsShown = true;
     if (this.signUpBtn) this.signUpBtn.classList.add('visible');
     if (this.signInBtn) this.signInBtn.classList.add('visible');
+    if (this.guestBtn) this.guestBtn.classList.add('visible');
   }
 
   goToStage(stageIndex) {
@@ -271,6 +275,40 @@ export class HomeApp {
       });
     }
 
+    if (this.guestBtn) {
+      const enterAsGuest = async () => {
+        try {
+          if (isSupabaseConfigured && supabase) {
+            await nopitacService.signOut();
+          }
+        } catch (err) {}
+        const accent = this.currentAccentColor || '#f5003a';
+        try {
+          localStorage.setItem('nopitac_user', JSON.stringify({
+            username: 'nopitac user',
+            name: 'nopitac user',
+            isGuest: true,
+            provider: 'guest',
+            loggedInAt: Date.now()
+          }));
+          localStorage.setItem('nopitac_accent_color', accent);
+        } catch (err) {}
+        window.location.href = '/community.html';
+      };
+
+      this.guestBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        enterAsGuest();
+      });
+      this.guestBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          enterAsGuest();
+        }
+      });
+    }
+
     // 4. Auth screen events & interactive bindings
     if (this.authBackBtn) {
       this.authBackBtn.addEventListener('click', (e) => {
@@ -336,30 +374,37 @@ export class HomeApp {
       input.addEventListener('change', syncVal);
     });
 
-    // Helper to persist auth and navigate to after-sign-up landing screen
-    const completeAuthAndProceed = (userData) => {
+    // Helper to persist auth and route:
+    // - first-time sign-ups -> /landing.html ("we're trying to build a community...")
+    // - existing users signing in / recovering password -> /board.html directly
+    const completeAuthAndProceed = (userData, { isNewSignup = false } = {}) => {
       const accent = this.lockedAuthColor || this.currentAccentColor || '#6a76ff';
       try {
         localStorage.setItem('nopitac_user', JSON.stringify(userData));
         localStorage.setItem('nopitac_accent_color', accent);
       } catch (err) {}
       this.closeAuth();
-      window.location.replace(`/landing.html?color=${encodeURIComponent(accent)}`);
+      const targetUrl = isNewSignup
+        ? `/landing.html?color=${encodeURIComponent(accent)}`
+        : '/board.html';
+      window.location.replace(targetUrl);
     };
 
-    // Google Auth buttons
-    const handleGoogleAuth = async (e) => {
+    // Google Auth buttons (sign-in goes directly to board; sign-up goes to landing)
+    const createGoogleAuthHandler = (isNewSignup) => async (e) => {
       e.preventDefault();
+      const accent = this.lockedAuthColor || this.currentAccentColor || '#6a76ff';
+      const redirectTo = isNewSignup
+        ? `${window.location.origin}/landing.html?color=${encodeURIComponent(accent)}`
+        : `${window.location.origin}/board.html`;
+
       if (isSupabaseConfigured && supabase) {
-        const accent = this.lockedAuthColor || this.currentAccentColor || '#6a76ff';
         try {
           localStorage.setItem('nopitac_accent_color', accent);
         } catch (err) {}
         const { error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
-          options: {
-            redirectTo: `${window.location.origin}/landing.html?color=${encodeURIComponent(accent)}`
-          }
+          options: { redirectTo }
         });
         if (!error) return;
         console.warn('Google OAuth unavailable, falling back:', error.message);
@@ -370,14 +415,14 @@ export class HomeApp {
         provider: 'google',
         loggedInAt: Date.now()
       };
-      completeAuthAndProceed(userData);
+      completeAuthAndProceed(userData, { isNewSignup });
     };
 
     if (this.signInGoogleBtn) {
-      this.signInGoogleBtn.addEventListener('click', handleGoogleAuth);
+      this.signInGoogleBtn.addEventListener('click', createGoogleAuthHandler(false));
     }
     if (this.signUpGoogleBtn) {
-      this.signUpGoogleBtn.addEventListener('click', handleGoogleAuth);
+      this.signUpGoogleBtn.addEventListener('click', createGoogleAuthHandler(true));
     }
 
     if (this.forgotPasswordBtn) {
@@ -422,7 +467,7 @@ export class HomeApp {
             ...profile,
             provider: 'supabase',
             loggedInAt: Date.now()
-          });
+          }, { isNewSignup: false });
         } else {
           alert('Password updated! You can now sign in.');
           this.openAuth('signin', true);
@@ -455,7 +500,7 @@ export class HomeApp {
             email: user?.email || val,
             provider: 'supabase',
             loggedInAt: Date.now()
-          });
+          }, { isNewSignup: false });
           return;
         }
 
@@ -465,7 +510,7 @@ export class HomeApp {
           email: fallbackVal.includes('@') ? fallbackVal : `${fallbackVal}@nopitac.com`,
           provider: 'credentials',
           loggedInAt: Date.now()
-        });
+        }, { isNewSignup: false });
       });
     }
 
@@ -509,7 +554,7 @@ export class HomeApp {
             email: emailVal,
             provider: 'supabase',
             loggedInAt: Date.now()
-          });
+          }, { isNewSignup: true });
           return;
         }
 
@@ -519,7 +564,7 @@ export class HomeApp {
           email: emailVal,
           provider: 'credentials',
           loggedInAt: Date.now()
-        });
+        }, { isNewSignup: true });
       });
     }
   }

@@ -15,7 +15,9 @@
     // (unless returning from a password-reset recovery link)
     try {
       const isRecovery = window.location.search.includes('reset=1') || window.location.hash.includes('type=recovery');
-      if (!isRecovery && localStorage.getItem('nopitac_user')) {
+      const rawUser = localStorage.getItem('nopitac_user');
+      const parsedUser = rawUser ? JSON.parse(rawUser) : null;
+      if (!isRecovery && parsedUser && !parsedUser.isGuest) {
         window.location.replace('/board.html');
       }
     } catch (e) { }
@@ -35,31 +37,44 @@
       preserveAspectRatio="xMidYMid meet">
 
       <!-- Click & Scroll Hot-Zone for Central Definition Box -->
-      <rect id="boxHitArea" class="box-hit-area" x="487.2978" y="150.0158" width="459.5097" height="560.807"
+      <rect id="boxHitArea" class="box-hit-area" x="487.2978" y="144.0" width="459.5097" height="534.0"
         fill="transparent" pointer-events="all" />
 
-      <!-- Interactive Sign Up Button (Exact geometry from button_sign up.svg, pushed above) -->
-      <g transform="translate(608.0613 724.035)">
-        <g id="homeSignUpBtn" class="home-btn-group" role="button" tabindex="0" aria-label="Sign Up"
+      <!-- Interactive Sign Up Button (Exact coordinates from entry new.svg) -->
+      <g transform="translate(616.1145 710.5501)">
+        <g id="homeSignUpBtn" class="home-btn-group" style="--btn-delay: 0ms;" role="button" tabindex="0" aria-label="Sign Up"
           pointer-events="all">
           <rect class="home-btn-hitbox" x="0" y="0" width="207.771" height="38.4513" fill="transparent" />
           <polyline class="home-btn-bracket" points="1 14.0026 1 37.4513 206.771 37.4513 206.771 14.0026" />
-          <text class="home-btn-text" transform="translate(57.8384 23.9964)"
+          <text class="home-btn-text" transform="translate(57.84 23.9963)"
             style="font-family: 'Helvetica Neue Bold', 'HelveticaNeue-Bold', 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.032em;">
             <tspan x="0" y="0">sign up</tspan>
           </text>
         </g>
       </g>
 
-      <!-- Interactive Sign In Button (Exact geometry from button_sign in.svg, pushed above) -->
-      <g transform="translate(609.0651 785.075)">
-        <g id="homeSignInBtn" class="home-btn-group" role="button" tabindex="0" aria-label="Sign In"
+      <!-- Interactive Sign In Button (Exact coordinates from entry new.svg) -->
+      <g transform="translate(617.1183 761.4424)">
+        <g id="homeSignInBtn" class="home-btn-group" style="--btn-delay: 65ms;" role="button" tabindex="0" aria-label="Sign In"
           pointer-events="all">
           <rect class="home-btn-hitbox" x="0" y="0" width="204.9919" height="38.451" fill="transparent" />
           <polyline class="home-btn-bracket" points="1 14.0023 1 37.451 203.9919 37.451 203.9919 14.0023" />
-          <text class="home-btn-text" transform="translate(61.7758 23.9961)"
+          <text class="home-btn-text" transform="translate(61.7776 23.996)"
             style="font-family: 'Helvetica Neue Bold', 'HelveticaNeue-Bold', 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 28px; font-weight: 700; letter-spacing: -0.032em;">
             <tspan x="0" y="0">sign in</tspan>
+          </text>
+        </g>
+      </g>
+
+      <!-- Interactive Join As Guest Button (Exact coordinates & light weight from entry new.svg) -->
+      <g transform="translate(617.1183 832.6983)">
+        <g id="homeGuestBtn" class="home-btn-group home-btn-group-guest" style="--btn-delay: 130ms;" role="button" tabindex="0" aria-label="Join as Guest"
+          pointer-events="all">
+          <rect class="home-btn-hitbox" x="0" y="0" width="204.9919" height="38.4511" fill="transparent" />
+          <polyline class="home-btn-bracket" points="1 14.0023 1 37.4511 203.9919 37.4511 203.9919 14.0023" />
+          <text class="home-btn-text home-btn-text-light" x="102.496" y="23.9961" text-anchor="middle"
+            style="font-family: 'Helvetica Neue Light', 'HelveticaNeue-Light', 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 28px; font-weight: 300; letter-spacing: -0.02em;">
+            <tspan>join as guest</tspan>
           </text>
         </g>
       </g>
@@ -78,7 +93,9 @@
           <button type="button" id="authBackBtn" class="auth-back-btn" aria-label="Back to main page">
             <svg class="auth-back-svg" viewBox="0 0 130 39" xmlns="http://www.w3.org/2000/svg">
               <polyline points="129.5 12 129.5 37.8 0.75 37.8 0.75 0" class="auth-back-bracket" />
-              <text transform="translate(10.37 29.08)" class="auth-back-label"><tspan x="0" y="0">back</tspan></text>
+              <text transform="translate(10.37 29.08)" class="auth-back-label">
+                <tspan x="0" y="0">back</tspan>
+              </text>
             </svg>
           </button>
           <div class="auth-poster-borders"></div>

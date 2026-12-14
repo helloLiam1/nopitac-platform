@@ -42,6 +42,16 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Helvetica Neue Light';
+  src: local('Helvetica Neue Light'),
+       local('HelveticaNeue-Light'),
+       local('Helvetica Neue');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --home-bg: #ffffff;
   --home-black: #000000;
@@ -129,16 +139,34 @@ body.home-body {
    Exact match to button_sign up.svg and button_sign in.svg
    Helvetica Neue Bold 28px, kerning -32 (-0.032em)
    ========================================================================== */
+@keyframes homeBtnEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  52% {
+    opacity: 1;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .home-btn-group {
-  pointer-events: all;
+  pointer-events: none;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateY(-16px);
+  transform-box: fill-box;
+  transform-origin: center;
   outline: none;
 }
 
 .home-btn-group.visible {
-  opacity: 1;
+  pointer-events: all;
+  animation: homeBtnEnter 0.52s cubic-bezier(0.22, 1, 0.36, 1) var(--btn-delay, 0ms) both;
 }
 
 .home-btn-hitbox {
@@ -163,6 +191,13 @@ body.home-body {
   user-select: none;
   pointer-events: none;
   transition: fill 0.2s ease;
+}
+
+.home-btn-text-light {
+  font-family: 'Helvetica Neue Light', 'HelveticaNeue-Light', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-weight: 300;
+  font-size: 28px;
+  letter-spacing: -0.02em;
 }
 
 /* Hover effect: underline changes to the active rectangle color, text is black */

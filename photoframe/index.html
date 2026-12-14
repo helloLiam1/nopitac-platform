@@ -28,6 +28,7 @@
         <button class="btn" id="copySvgBtn" title="Copy pure vector SVG code to clipboard">Copy SVG</button>
         <button class="btn" id="exportSvgBtn" title="Download vector SVG file">Download SVG</button>
         <button class="btn btn-primary" id="exportPngBtn" title="Download high-resolution PNG image">Download PNG</button>
+        <button class="btn btn-record" id="recordMp4Btn" title="Record animation as 1080×1080 MP4 video"><span class="rec-dot"></span><span class="rec-label">Record MP4</span></button>
       </div>
     </header>
 
@@ -104,6 +105,10 @@
             <div class="animation-bar">
               <button class="anim-play-btn" id="animPlayBtn" type="button">Pause</button>
               <input type="range" id="animProgressSlider" class="range-slider" min="0" max="100" step="1" value="0" />
+            </div>
+            <div class="anim-record-row">
+              <button class="btn btn-record anim-record-btn" id="animRecordBtn" type="button" title="Record animation as 1080×1080 MP4 video"><span class="rec-dot"></span><span class="rec-label">Record 1080×1080 MP4</span></button>
+              <span class="rec-timer hidden" id="recTimer">00:00</span>
             </div>
           </div>
         </div>

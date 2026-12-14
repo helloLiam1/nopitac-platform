@@ -22,6 +22,20 @@ class PhotoFrameApp {
     this.animRafId = null;
     this.animStartTs = null;
 
+    // Video recording state
+    this.isRecording = false;
+    this.isConvertingVideo = false;
+    this.mediaRecorder = null;
+    this.recordedChunks = [];
+    this.recordingCanvas = null;
+    this.recordingCtx = null;
+    this.recordingStream = null;
+    this.recordingRenderer = null;
+    this.recordingCacheKey = '';
+    this.recordingRebuildInFlight = false;
+    this.recordingStartedAt = 0;
+    this.recordingTimerId = null;
+
     // Image state
     this.defaultImageHref = '';
     this.currentImageHref = '';
@@ -75,6 +89,9 @@ class PhotoFrameApp {
     this.exportSvgBtn = document.getElementById('exportSvgBtn');
     this.exportPngBtn = document.getElementById('exportPngBtn');
     this.copySvgBtn = document.getElementById('copySvgBtn');
+    this.recordMp4Btn = document.getElementById('recordMp4Btn');
+    this.animRecordBtn = document.getElementById('animRecordBtn');
+    this.recTimerEl = document.getElementById('recTimer');
 
     // Canvas Stage
     this.stageViewport = document.getElementById('stageViewport');
@@ -205,20 +222,7 @@ class PhotoFrameApp {
 
     // View mode toggles
     this.viewBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.viewBtns.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.viewMode = btn.dataset.view;
-        if (this.animationControlGroup) {
-          this.animationControlGroup.classList.toggle('hidden', this.viewMode !== 'animation');
-        }
-        if (this.viewMode === 'animation') {
-          this.startAnimationLoop();
-        } else {
-          this.stopAnimationLoop();
-        }
-        this.render();
-      });
+      btn.addEventListener('click', () => this.setViewMode(btn.dataset.view));
     });
 
     if (this.animPlayBtn) {
@@ -292,10 +296,32 @@ class PhotoFrameApp {
       this.render();
     }, { passive: false });
 
-    // Export buttons
+    // Export & recording buttons
     this.exportSvgBtn.addEventListener('click', () => this.exportSvg());
     this.exportPngBtn.addEventListener('click', () => this.exportPng());
     this.copySvgBtn.addEventListener('click', () => this.copySvg());
+    if (this.recordMp4Btn) {
+      this.recordMp4Btn.addEventListener('click', () => this.toggleRecording());
+    }
+    if (this.animRecordBtn) {
+      this.animRecordBtn.addEventListener('click', () => this.toggleRecording());
+    }
+  }
+
+  setViewMode(mode) {
+    this.viewMode = mode;
+    this.viewBtns.forEach((b) => {
+      b.classList.toggle('active', b.dataset.view === mode);
+    });
+    if (this.animationControlGroup) {
+      this.animationControlGroup.classList.toggle('hidden', mode !== 'animation');
+    }
+    if (mode === 'animation') {
+      this.startAnimationLoop();
+    } else {
+      this.stopAnimationLoop();
+    }
+    this.render();
   }
 
   handleImageFile(file) {
@@ -379,9 +405,12 @@ class PhotoFrameApp {
     if (this.animPlayBtn) this.animPlayBtn.textContent = 'Play';
   }
 
-  render() {
-    const progress = this.viewMode === 'animation' ? this.animProgress : 0;
-    const opts = {
+  getExportTheme() {
+    return this.theme === 'both' ? 'dark' : this.theme;
+  }
+
+  _buildRenderOptions(progress = 0, themeOverride = null) {
+    return {
       fontSize: this.fontSize,
       imageHref: this.currentImageHref,
       imageScale: this.imageScale,
@@ -391,8 +420,18 @@ class PhotoFrameApp {
       imageNaturalHeight: this.imageNaturalHeight,
       showCardBorder: this.showCardBorder,
       cardPaddingRatio: this.cardPaddingRatio,
-      progress
+      progress,
+      ...(themeOverride ? { theme: themeOverride } : {})
     };
+  }
+
+  render() {
+    const progress = this.viewMode === 'animation' ? this.animProgress : 0;
+    const opts = this._buildRenderOptions(progress);
+
+    if (this.isRecording) {
+      this._drawRecordingFrame();
+    }
 
     if (this.viewMode === 'steps') {
       this.renderStepsBreakdown(opts);
@@ -483,16 +522,7 @@ class PhotoFrameApp {
   }
 
   getCurrentSvgString() {
-    const opts = {
-      fontSize: this.fontSize,
-      imageHref: this.currentImageHref,
-      imageScale: this.imageScale,
-      imagePanX: this.imagePanX,
-      imagePanY: this.imagePanY,
-      showCardBorder: this.showCardBorder,
-      cardPaddingRatio: this.cardPaddingRatio,
-      theme: this.theme === 'both' ? 'dark' : this.theme
-    };
+    const opts = this._buildRenderOptions(0, this.getExportTheme());
     return this.engine.renderFinalFrame(this.name, opts);
   }
 
@@ -544,6 +574,240 @@ class PhotoFrameApp {
       this.showToast('High-res PNG exported successfully!');
     };
     img.src = url;
+  }
+
+  _getRecordingCacheKey() {
+    const imgKey = this.currentImageHref ? `${this.currentImageName}:${this.currentImageHref.length}:${this.currentImageHref.slice(-24)}` : 'none';
+    return `${this.name}|${this.fontSize}|${this.getExportTheme()}|${this.showCardBorder}|${this.cardPaddingRatio}|${imgKey}`;
+  }
+
+  _syncRecordingUi() {
+    const buttons = [
+      { el: this.recordMp4Btn, idle: 'Record MP4', active: 'Stop & Save MP4' },
+      { el: this.animRecordBtn, idle: 'Record 1080×1080 MP4', active: 'Stop & Save MP4' }
+    ];
+    for (const { el, idle, active } of buttons) {
+      if (!el) continue;
+      const labelEl = el.querySelector('.rec-label');
+      el.classList.toggle('recording', this.isRecording);
+      el.disabled = this.isConvertingVideo;
+      if (labelEl) {
+        if (this.isConvertingVideo) {
+          labelEl.textContent = 'Converting MP4...';
+        } else if (this.isRecording) {
+          labelEl.textContent = active;
+        } else {
+          labelEl.textContent = idle;
+        }
+      }
+    }
+    if (this.recTimerEl) {
+      this.recTimerEl.classList.toggle('hidden', !this.isRecording);
+    }
+  }
+
+  _updateRecordingTimer() {
+    if (!this.recTimerEl || !this.isRecording) return;
+    const elapsedSec = Math.max(0, Math.floor((performance.now() - this.recordingStartedAt) / 1000));
+    const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+    const secs = String(elapsedSec % 60).padStart(2, '0');
+    this.recTimerEl.textContent = `${mins}:${secs}`;
+  }
+
+  async _refreshRecordingRenderer() {
+    const key = this._getRecordingCacheKey();
+    if (this.recordingRebuildInFlight && key === this.recordingCacheKey) return;
+    this.recordingRebuildInFlight = true;
+    try {
+      const renderer = await this.engine.createAnimatedCanvasRenderer(this.name, {
+        ...this._buildRenderOptions(this.animProgress, this.getExportTheme()),
+        targetSize: 1080
+      });
+      if (renderer) {
+        this.recordingRenderer = renderer;
+        this.recordingCacheKey = key;
+      }
+    } finally {
+      this.recordingRebuildInFlight = false;
+    }
+  }
+
+  _drawRecordingFrame() {
+    if (!this.recordingCanvas || !this.recordingCtx || !this.recordingRenderer) return;
+    const desiredKey = this._getRecordingCacheKey();
+    if (desiredKey !== this.recordingCacheKey && !this.recordingRebuildInFlight) {
+      this._refreshRecordingRenderer();
+    }
+    const progress = this.viewMode === 'animation' ? this.animProgress : 0;
+    this.recordingRenderer.drawFrame(this.recordingCtx, progress, {
+      imageScale: this.imageScale,
+      imagePanX: this.imagePanX,
+      imagePanY: this.imagePanY,
+      imageNaturalWidth: this.imageNaturalWidth,
+      imageNaturalHeight: this.imageNaturalHeight
+    });
+  }
+
+  async toggleRecording() {
+    if (this.isConvertingVideo) return;
+    if (this.isRecording) {
+      this.stopRecording();
+      return;
+    }
+    await this.startRecording();
+  }
+
+  async startRecording() {
+    if (this.isRecording || this.isConvertingVideo) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1080;
+
+    if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      this.showToast('Video recording is not supported in this browser.');
+      return;
+    }
+
+    const preferredMimeTypes = [
+      'video/webm;codecs=vp9',
+      'video/webm;codecs=vp8',
+      'video/webm'
+    ];
+    const mimeType = preferredMimeTypes.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+    if (!mimeType) {
+      this.showToast('WebM video encoding is unavailable in this browser.');
+      return;
+    }
+
+    if (this.viewMode !== 'animation') {
+      this.animProgress = 0;
+      this.setViewMode('animation');
+    } else if (!this.isPlayingAnim) {
+      this.startAnimationLoop();
+    }
+
+    const renderer = await this.engine.createAnimatedCanvasRenderer(this.name, {
+      ...this._buildRenderOptions(this.animProgress, this.getExportTheme()),
+      targetSize: 1080
+    });
+    if (!renderer) {
+      this.showToast('Unable to initialize 1080×1080 recorder.');
+      return;
+    }
+
+    this.recordingCanvas = canvas;
+    this.recordingCtx = canvas.getContext('2d', { alpha: false });
+    this.recordingRenderer = renderer;
+    this.recordingCacheKey = this._getRecordingCacheKey();
+    this.recordedChunks = [];
+
+    // Draw initial frame synchronously before capturing so frame 0 is valid
+    this._drawRecordingFrame();
+
+    const stream = canvas.captureStream(60);
+    this.recordingStream = stream;
+
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: 12_000_000
+    });
+    this.mediaRecorder = recorder;
+
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) {
+        this.recordedChunks.push(e.data);
+      }
+    };
+
+    recorder.onstop = () => {
+      this._finalizeRecordedVideo(mimeType);
+    };
+
+    this.isRecording = true;
+    this.recordingStartedAt = performance.now();
+    this._syncRecordingUi();
+    this._updateRecordingTimer();
+    this.recordingTimerId = setInterval(() => this._updateRecordingTimer(), 250);
+
+    recorder.start(200);
+    const themeNote = this.theme === 'both' ? ' (Dark 1080×1080 — switch Theme for Light)' : ' (1080×1080)';
+    this.showToast(`Recording animation${themeNote}... Click Stop & Save MP4 when done.`);
+  }
+
+  stopRecording() {
+    if (!this.isRecording || !this.mediaRecorder) return;
+    this.isRecording = false;
+    clearInterval(this.recordingTimerId);
+    this.recordingTimerId = null;
+    this.isConvertingVideo = true;
+    this._syncRecordingUi();
+    this.showToast('Converting recording to 1080×1080 MP4...');
+
+    try {
+      if (this.mediaRecorder.state !== 'inactive') {
+        this.mediaRecorder.stop();
+      }
+    } catch {
+      this._cleanupRecordingStream();
+      this.isConvertingVideo = false;
+      this._syncRecordingUi();
+    }
+  }
+
+  _cleanupRecordingStream() {
+    if (this.recordingStream) {
+      this.recordingStream.getTracks().forEach((t) => t.stop());
+      this.recordingStream = null;
+    }
+    this.mediaRecorder = null;
+    this.recordingCanvas = null;
+    this.recordingCtx = null;
+    this.recordingRenderer = null;
+    this.recordingCacheKey = '';
+  }
+
+  async _finalizeRecordedVideo(mimeType) {
+    try {
+      const webmBlob = new Blob(this.recordedChunks, { type: mimeType });
+      this.recordedChunks = [];
+
+      if (!webmBlob.size) {
+        this.showToast('Recording captured no video frames.');
+        return;
+      }
+
+      const res = await fetch('/__photoframe-convert-mp4', {
+        method: 'POST',
+        headers: { 'Content-Type': mimeType },
+        body: webmBlob
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(errText || 'Server MP4 conversion failed');
+      }
+
+      const mp4Blob = await res.blob();
+      const url = URL.createObjectURL(mp4Blob);
+      const safeName = (this.name || 'frame').trim().replace(/\s+/g, '_') || 'frame';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nopitac_frame_${safeName}_1080x1080.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+      this.showToast('1080×1080 MP4 exported successfully!');
+    } catch (err) {
+      console.error('MP4 export error:', err);
+      this.showToast('Failed to export MP4 recording.');
+    } finally {
+      this._cleanupRecordingStream();
+      this.isConvertingVideo = false;
+      this._syncRecordingUi();
+    }
   }
 }
 

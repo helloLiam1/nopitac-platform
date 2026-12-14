@@ -2097,4 +2097,45 @@ body.board-ui-body {
   color: #ffffff;
 }
 
+/* ============================================================
+   TEMPORARY HENRY WHO MODE (?temp=1)
+   Only circular composition + centered Name, Place of Birth & Year of Birth
+   ============================================================ */
+body.is-temp-no-desc .board-logo,
+body.is-temp-no-desc .board-user-badge,
+body.is-temp-no-desc .board-moving-btn,
+body.is-temp-no-desc .add-person-widget,
+body.is-temp-no-desc .sort-widget {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+body.is-temp-no-desc .center-info-square {
+  justify-content: center;
+  align-items: center;
+  margin-top: 0;
+}
+
+body.is-temp-no-desc .center-info-header {
+  padding: 0 2px 6px 2px;
+  background-color: transparent;
+}
+
+body.is-temp-no-desc .center-info-scroll {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 0 4px;
+}
+
+body.is-temp-no-desc .center-info-meta {
+  margin-top: 4px;
+  margin-bottom: 0;
+}
+
+body.is-temp-no-desc .center-info-body,
+body.is-temp-no-desc .center-info-links,
+body.is-temp-no-desc .center-info-arc-svg {
+  display: none !important;
+}
+
 

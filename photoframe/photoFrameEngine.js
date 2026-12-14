@@ -253,10 +253,190 @@ export class PhotoFrameEngine {
   }
 
   /**
+   * Compute shared constant card layout geometry and colors for a given name & scale.
+   */
+  _computeCardLayout(metrics, scale, options = {}) {
+    const theme = options.theme || 'light';
+    const showCardBorder = options.showCardBorder !== false;
+    const cardPaddingRatio = options.cardPaddingRatio || 0.35;
+
+    const textColor = theme === 'dark' ? '#ffffff' : '#000000';
+    const bgColor = theme === 'dark' ? '#000000' : '#ffffff';
+
+    const geom0 = this._computeFrameGeometry(metrics, scale, 0);
+    const pad = geom0.squareSizePx * cardPaddingRatio;
+    const cardW = geom0.squareSizePx + pad * 2;
+    const cardH = cardW;
+
+    const originShiftX = (cardW - geom0.squareSizePx) / 2 - geom0.squareXPx;
+    const textTopPx = Math.abs(metrics.fTy * scale);
+    const totalCompHeight = textTopPx + geom0.squareBottomPx;
+    const originShiftY = (cardH - totalCompHeight) / 2 + textTopPx - geom0.squareYPx;
+
+    const clipRectX = geom0.squareXPx + originShiftX;
+    const clipRectY = geom0.squareYPx + originShiftY;
+    const borderStroke = showCardBorder
+      ? `<rect x="1" y="1" width="${(cardW - 2).toFixed(2)}" height="${(cardH - 2).toFixed(2)}" fill="none" stroke="${textColor}" stroke-width="2" />`
+      : '';
+
+    return {
+      theme,
+      textColor,
+      bgColor,
+      cardW,
+      cardH,
+      originShiftX,
+      originShiftY,
+      clipRectX,
+      clipRectY,
+      borderStroke
+    };
+  }
+
+  /**
+   * Load an Image element from a URL / data URI cleanly.
+   */
+  _loadImage(src) {
+    return new Promise((resolve, reject) => {
+      if (!src) {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.onload = async () => {
+        if (typeof img.decode === 'function') {
+          try { await img.decode(); } catch { }
+        }
+        resolve(img);
+      };
+      img.onerror = (err) => reject(err);
+      img.src = src;
+    });
+  }
+
+  /**
    * Render the complete final photo frame SVG (collapse progress p = 0).
    */
   renderFinalFrame(name, options = {}) {
     return this.renderAnimatedFrame(name, 0, options);
+  }
+
+  /**
+   * Build a synchronous 1080x1080 (or targetSize^2) frame renderer for smooth MP4 recording
+   * without aspect distortion or repeated SVG image re-decoding per frame.
+   */
+  async createAnimatedCanvasRenderer(name, options = {}) {
+    const metrics = this.calculateMetrics(name, options);
+    if (!metrics) return null;
+
+    const targetSize = options.targetSize || 1080;
+    const fontSize = options.fontSize || 32;
+    const scale = fontSize / this.baseFontSize;
+    const layout = this._computeCardLayout(metrics, scale, options);
+    const word = this._buildWordLayers(metrics, scale, layout.textColor);
+
+    const overlaySvg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${targetSize}" height="${targetSize}" viewBox="0 0 ${layout.cardW.toFixed(2)} ${layout.cardH.toFixed(2)}" preserveAspectRatio="xMidYMid meet">
+  ${layout.borderStroke}
+  <g transform="translate(${layout.originShiftX.toFixed(3)}, ${layout.originShiftY.toFixed(3)})" fill="${layout.textColor}">
+    ${word.frontFallbackExt}
+    ${word.backFallbackExt}
+    <g transform="translate(${(metrics.fTx * scale).toFixed(3)}, ${(metrics.fTy * scale).toFixed(3)}) scale(${scale.toFixed(5)})">
+      ${word.fInnerClean}
+    </g>
+    ${word.middlePaths.join('\n    ')}
+    <g transform="translate(${(metrics.bTx * scale).toFixed(3)}, ${(metrics.bTy * scale).toFixed(3)}) scale(${scale.toFixed(5)})">
+      ${word.bInnerClean}
+    </g>
+  </g>
+</svg>`.trim();
+
+    const overlayBlob = new Blob([overlaySvg], { type: 'image/svg+xml;charset=utf-8' });
+    const overlayUrl = URL.createObjectURL(overlayBlob);
+    let overlayImg;
+    try {
+      overlayImg = await this._loadImage(overlayUrl);
+    } finally {
+      URL.revokeObjectURL(overlayUrl);
+    }
+
+    const overlayCanvas = document.createElement('canvas');
+    overlayCanvas.width = targetSize;
+    overlayCanvas.height = targetSize;
+    const overlayCtx = overlayCanvas.getContext('2d');
+    overlayCtx.imageSmoothingEnabled = true;
+    overlayCtx.imageSmoothingQuality = 'high';
+    overlayCtx.drawImage(overlayImg, 0, 0, targetSize, targetSize);
+
+    let portraitImg = null;
+    if (options.imageHref) {
+      try {
+        portraitImg = await this._loadImage(options.imageHref);
+      } catch {
+        portraitImg = null;
+      }
+    }
+
+    const fitScale = Math.min(targetSize / layout.cardW, targetSize / layout.cardH);
+    const offsetX = (targetSize - layout.cardW * fitScale) / 2;
+    const offsetY = (targetSize - layout.cardH * fitScale) / 2;
+
+    return {
+      targetSize,
+      drawFrame: (ctx, progress = 0, dynamicOpts = {}) => {
+        const geom = this._computeFrameGeometry(metrics, scale, progress);
+        const imgOpts = {
+          ...options,
+          ...dynamicOpts,
+          imageNaturalWidth: portraitImg?.naturalWidth || dynamicOpts.imageNaturalWidth || options.imageNaturalWidth || 200,
+          imageNaturalHeight: portraitImg?.naturalHeight || dynamicOpts.imageNaturalHeight || options.imageNaturalHeight || 200
+        };
+        const imgPlacement = this.calculateImagePlacement(
+          layout.clipRectX,
+          layout.clipRectY,
+          geom.squareSizePx,
+          imgOpts
+        );
+
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = layout.bgColor;
+        ctx.fillRect(0, 0, targetSize, targetSize);
+
+        ctx.translate(offsetX, offsetY);
+        ctx.scale(fitScale, fitScale);
+
+        if (geom.clipMaskHeight > 0 && geom.imageOpacity > 0) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(layout.clipRectX, layout.clipRectY, geom.squareSizePx, geom.clipMaskHeight);
+          ctx.clip();
+          ctx.globalAlpha = geom.imageOpacity;
+          if (portraitImg) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(portraitImg, imgPlacement.x, imgPlacement.y, imgPlacement.width, imgPlacement.height);
+          } else {
+            ctx.fillStyle = '#388e3c';
+            ctx.fillRect(layout.clipRectX, layout.clipRectY, geom.squareSizePx, geom.squareSizePx);
+          }
+          ctx.restore();
+        }
+
+        // Dynamic bracket rails in Layer 2 (matching SVG layer order cleanly)
+        ctx.save();
+        ctx.translate(layout.originShiftX, layout.originShiftY);
+        ctx.fillStyle = layout.textColor;
+        ctx.fillRect(word.leftStemX, geom.stemTopY, geom.strokeW, geom.stemHeight);
+        ctx.fillRect(geom.squareXPx, geom.bottomUnderlineY, geom.squareSizePx, geom.strokeW);
+        ctx.fillRect(word.rightStemX, geom.stemTopY, geom.strokeW, geom.stemHeight);
+        ctx.restore();
+
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(overlayCanvas, 0, 0, targetSize, targetSize);
+        ctx.restore();
+      }
+    };
   }
 
   /**
@@ -268,61 +448,37 @@ export class PhotoFrameEngine {
 
     const fontSize = options.fontSize || 32;
     const scale = fontSize / this.baseFontSize;
-    const theme = options.theme || 'light'; // 'light' | 'dark'
-    const showCardBorder = options.showCardBorder !== false;
-    const cardPaddingRatio = options.cardPaddingRatio || 0.35;
-
-    const textColor = theme === 'dark' ? '#ffffff' : '#000000';
-    const bgColor = theme === 'dark' ? '#000000' : '#ffffff';
-    const strokeColor = textColor;
     const imageHref = options.imageHref || '';
-
+    const layout = this._computeCardLayout(metrics, scale, options);
     const geom = this._computeFrameGeometry(metrics, scale, progress);
-    const word = this._buildWordLayers(metrics, scale, textColor);
-
-    // Outer card canvas size stays constant during animation so card framing doesn't jump
-    const pad = geom.squareSizePx * cardPaddingRatio;
-    const cardW = geom.squareSizePx + pad * 2;
-    const cardH = cardW;
-
-    const originShiftX = (cardW - geom.squareSizePx) / 2 - geom.squareXPx;
-    const textTopPx = Math.abs(metrics.fTy * scale);
-    const totalCompHeight = textTopPx + geom.squareBottomPx;
-    const originShiftY = (cardH - totalCompHeight) / 2 + textTopPx - geom.squareYPx;
-
-    const clipRectX = geom.squareXPx + originShiftX;
-    const clipRectY = geom.squareYPx + originShiftY;
+    const word = this._buildWordLayers(metrics, scale, layout.textColor);
     const clipId = 'photoframe-clip-' + Math.random().toString(36).slice(2, 9);
-
-    const imgPlacement = this.calculateImagePlacement(clipRectX, clipRectY, geom.squareSizePx, options);
-    const borderStroke = showCardBorder
-      ? `<rect x="1" y="1" width="${(cardW - 2).toFixed(2)}" height="${(cardH - 2).toFixed(2)}" fill="none" stroke="${strokeColor}" stroke-width="2" />`
-      : '';
+    const imgPlacement = this.calculateImagePlacement(layout.clipRectX, layout.clipRectY, geom.squareSizePx, options);
 
     return `
-<svg xmlns="http://www.w3.org/2000/svg" width="${cardW.toFixed(2)}" height="${cardH.toFixed(2)}" viewBox="0 0 ${cardW.toFixed(2)} ${cardH.toFixed(2)}" class="photo-frame-svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="${layout.cardW.toFixed(2)}" height="${layout.cardH.toFixed(2)}" viewBox="0 0 ${layout.cardW.toFixed(2)} ${layout.cardH.toFixed(2)}" class="photo-frame-svg">
   <defs>
     <!-- Stationary Top, Collapsing Bottom Mask -->
     <clipPath id="${clipId}">
-      <rect x="${clipRectX.toFixed(3)}" y="${clipRectY.toFixed(3)}" width="${geom.squareSizePx.toFixed(3)}" height="${geom.clipMaskHeight.toFixed(3)}" />
+      <rect x="${layout.clipRectX.toFixed(3)}" y="${layout.clipRectY.toFixed(3)}" width="${geom.squareSizePx.toFixed(3)}" height="${geom.clipMaskHeight.toFixed(3)}" />
     </clipPath>
   </defs>
 
   <!-- Background Artboard Card -->
-  <rect x="0" y="0" width="${cardW.toFixed(2)}" height="${cardH.toFixed(2)}" fill="${bgColor}" />
-  ${borderStroke}
+  <rect x="0" y="0" width="${layout.cardW.toFixed(2)}" height="${layout.cardH.toFixed(2)}" fill="${layout.bgColor}" />
+  ${layout.borderStroke}
 
   <!-- Layer 1: Clipped Image inside the collapsing square mask (Below Text) -->
   <g clip-path="url(#${clipId})">
     ${imageHref ? `
     <image href="${imageHref}" x="${imgPlacement.x.toFixed(3)}" y="${imgPlacement.y.toFixed(3)}" width="${imgPlacement.width.toFixed(3)}" height="${imgPlacement.height.toFixed(3)}" preserveAspectRatio="none" opacity="${geom.imageOpacity.toFixed(3)}" />
     ` : `
-    <rect x="${clipRectX.toFixed(3)}" y="${clipRectY.toFixed(3)}" width="${geom.squareSizePx.toFixed(3)}" height="${geom.squareSizePx.toFixed(3)}" fill="#388e3c" opacity="${geom.imageOpacity.toFixed(3)}" />
+    <rect x="${layout.clipRectX.toFixed(3)}" y="${layout.clipRectY.toFixed(3)}" width="${geom.squareSizePx.toFixed(3)}" height="${geom.squareSizePx.toFixed(3)}" fill="#388e3c" opacity="${geom.imageOpacity.toFixed(3)}" />
     `}
   </g>
 
   <!-- Layer 2: Extended Frame & Typography (On Top of Image) -->
-  <g transform="translate(${originShiftX.toFixed(3)}, ${originShiftY.toFixed(3)})" fill="${textColor}">
+  <g transform="translate(${layout.originShiftX.toFixed(3)}, ${layout.originShiftY.toFixed(3)})" fill="${layout.textColor}">
     ${word.frontFallbackExt}
     ${word.backFallbackExt}
 

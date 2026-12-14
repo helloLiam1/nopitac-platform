@@ -8,6 +8,14 @@
    ========================================================================== */
 
 @font-face {
+  font-family: 'nopitac_helvetica';
+  src: url('/fonts/nopitac_helvetica.otf') format('opentype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
   font-family: 'Helvetica Neue Bold';
   src: url('/fonts/HelveticaNeue-Bold.ttf') format('truetype'),
        local('Helvetica Neue Bold'),
@@ -354,7 +362,9 @@ html, body {
   font-size: 18px;
   font-weight: 400;
   color: #000000;
-  letter-spacing: -0.025em;
+  letter-spacing: 0;
+  font-feature-settings: "calt" 1;
+  white-space: nowrap;
 }
 
 .community-platform-count-group {
